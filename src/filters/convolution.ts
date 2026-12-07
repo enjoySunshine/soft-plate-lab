@@ -18,6 +18,8 @@ import type {
 } from '../utils/utils.types.ts';
 import { validateColor } from '../utils/validators/validators.ts';
 
+import { separableConvolutionGrey8Reflect101 } from './separableConvolutionFast.ts';
+
 export interface ConvolutionOptions {
   /**
    * Specify how the borders should be handled.
@@ -131,6 +133,23 @@ export function separableConvolution(
   const { normalize, borderType = 'reflect101', borderValue = 0 } = options;
   if (normalize) {
     [kernelX, kernelY] = normalizeSeparatedKernel(kernelX, kernelY);
+  }
+
+  // Fast typed-array path for the common GREY 8-bit image with reflect101
+  // borders. It keeps the exact accumulation order and rounding of the
+  // generic implementation below, so the output bytes are identical. The
+  // radius guard reproduces the border range checks of `extendBorders`.
+  const radiusX = (kernelX.length - 1) / 2;
+  const radiusY = (kernelY.length - 1) / 2;
+  if (
+    borderType === 'reflect101' &&
+    image.channels === 1 &&
+    image.bitDepth === 8 &&
+    image.getRawImage().data instanceof Uint8Array &&
+    radiusX < image.width &&
+    radiusY < image.height
+  ) {
+    return separableConvolutionGrey8Reflect101(image, kernelX, kernelY);
   }
 
   const doubleKernelOffsetX = kernelX.length - 1;
